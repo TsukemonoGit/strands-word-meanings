@@ -1,0 +1,52 @@
+/** Strands 上で単語が確定したときの種類 */
+export type WordKind = 'theme' | 'spangram' | 'non-theme' | 'already-found';
+
+/** 1 つの語義 */
+export interface WordSense {
+  partOfSpeech: string;
+  definition: string;
+  translation?: string;
+  example?: string;
+}
+
+/** 辞書・翻訳から得た単語の意味データ */
+export interface LookupData {
+  /** 表示用の大文字単語 */
+  displayWord: string;
+  /** 検索に使った小文字の語 */
+  term: string;
+  phonetic?: string;
+  /** 単語そのものの短い訳語（例: GEESE → ガチョウ） */
+  gloss?: string;
+  senses: WordSense[];
+  fallbackTranslation?: string;
+  fallbackReason?: 'not-in-dictionary' | 'dictionary-unavailable';
+  source: 'dictionary' | 'translation-only' | 'none';
+  error?: string;
+}
+
+/** 単語帳に保存する 1 件 */
+export interface WordEntry extends LookupData {
+  kind: WordKind;
+  lookedUpAt: number;
+}
+
+export type RuntimeMessage =
+  | { type: 'lookup'; word: string; kind: WordKind }
+  | { type: 'history' }
+  | { type: 'clear-history' }
+  | { type: 'translate-clue'; text: string };
+
+export type LookupResponse =
+  | { ok: true; entry: WordEntry }
+  | { ok: false; error: string };
+
+export type HistoryResponse =
+  | { ok: true; items: WordEntry[] }
+  | { ok: false; error: string };
+
+export type ClearHistoryResponse = { ok: true } | { ok: false; error: string };
+
+export type ThemeTranslationResponse =
+  | { ok: true; translation: string }
+  | { ok: false; error: string };

@@ -1,0 +1,23 @@
+{
+  "name": "strands-word-meanings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NYT Strands で見つけた英単語の意味を日本語訳と英語定義で表示する拡張機能",
+  "scripts": {
+    "dev": "wxt",
+    "dev:firefox": "wxt -b firefox",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "compile": "tsc --noEmit",
+    "test": "vitest run",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}
