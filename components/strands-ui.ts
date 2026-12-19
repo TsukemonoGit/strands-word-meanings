@@ -10,9 +10,11 @@ import type {
   RuntimeMessage,
   SetModeResponse,
   ThemeTranslationResponse,
+  UntranslatedWord,
   WordEntry,
   WordKind,
 } from '../lib/types';
+import { UNTRANSLATED_KEY } from '../lib/untranslated';
 import { HISTORY_KEY, KNOWN_KEY } from '../lib/wordbook';
 import { styles } from './styles';
 
@@ -26,7 +28,23 @@ type ClueState =
   | { status: 'ready'; clue: string; translation: string }
   | { status: 'error'; clue: string };
 
-type PanelTab = 'history' | 'known';
+type PanelTab = 'history' | 'known' | 'untranslated';
+
+/** 右下に同時に 1 つだけ開くパネル */
+type Overlay = 'theme' | 'wordbook' | 'settings';
+
+const TAB_LABELS: Record<PanelTab, string> = {
+  history: '履歴',
+  known: '覚えた単語',
+  untranslated: '未翻訳',
+};
+
+/** 単語帳フッターに出す、そのタブの動きの説明 */
+const TAB_HINTS: Record<PanelTab, string> = {
+  history: '行を押すと意味を表示',
+  known: '見つけても自動でカードを表示しません',
+  untranslated: '行を押すと意味を調べます',
+};
 
 interface PendingWord {
   word: string;
@@ -147,18 +165,19 @@ export function createStrandsUi() {
   let root: HTMLDivElement | null = null;
   let history: WordEntry[] = [];
   let knownWords: WordEntry[] = [];
+  let untranslatedWords: UntranslatedWord[] = [];
   let knownTerms = new Set<string>();
   let lookupMode: LookupMode = 'auto';
   let card: CardState | null = null;
+  /** 単語帳からカードを開いたときの戻り先タブ。ゲーム中に開いたカードは null */
+  let cardOrigin: PanelTab | null = null;
   let clueState: ClueState | null = null;
   let currentClue: string | null = null;
-  let panelOpen = false;
+  let overlay: Overlay | null = null;
   let panelTab: PanelTab = 'history';
   let panelNotice: string | null = null;
-  let themeOpen = false;
-  let settingsOpen = false;
   let settingsError: string | null = null;
-  /** 手動モードで見つけた単語。「訳を表示」を押すまで検索しない */
+  /** 手動モードで見つけた単語。「意味を表示」を押すまで検索しない */
   let pendingWord: PendingWord | null = null;
   /** 連続で単語が確定したとき、古い応答でカードを上書きしないための番号 */
   let requestSeq = 0;
@@ -179,6 +198,7 @@ export function createStrandsUi() {
     if (response?.ok) {
       history = response.items;
       knownWords = response.known;
+      untranslatedWords = response.untranslated;
       knownTerms = new Set(knownWords.map((item) => item.term));
       // 自動モードへ切り替わったときや、別タブで「覚えた単語」に移されたときは手動用の通知を消す
       if (
@@ -195,26 +215,27 @@ export function createStrandsUi() {
   async function handleWord(
     word: string,
     kind: WordKind,
-    options: { manualRequest?: boolean } = {},
+    options: { manualRequest?: boolean; origin?: PanelTab } = {},
   ): Promise<void> {
     const term = normalizeWord(word);
     // 「覚えた単語」は見つけても通知もカードも出さない
     if (term && knownTerms.has(term)) return;
 
     if (lookupMode === 'manual' && !options.manualRequest) {
-      // 手動モードでは検索せず、訳を表示するか選べる通知バーだけ出す
+      // 手動モードでは検索せず、意味を表示するか選べる通知バーだけ出す
       pendingWord = { word, kind };
       render();
+      // あとから見返せるよう、意味を表示する前の単語を未翻訳リストへ残しておく
+      void send<ActionResponse>({ type: 'add-untranslated', word, kind });
       return;
     }
 
     const seq = ++requestSeq;
     // 「覚えた単語」に登録済みとバックグラウンドで分かった場合に元の表示へ戻すため控えておく
-    const previous = { card, panelOpen, themeOpen, settingsOpen };
+    const previous = { card, cardOrigin, overlay };
     pendingWord = null;
-    panelOpen = false;
-    themeOpen = false;
-    settingsOpen = false;
+    overlay = null;
+    cardOrigin = options.origin ?? null;
     card = { status: 'loading', word, kind };
     render();
 
@@ -223,9 +244,8 @@ export function createStrandsUi() {
 
     if (response && response.ok && 'skipped' in response) {
       card = previous.card;
-      panelOpen = previous.panelOpen;
-      themeOpen = previous.themeOpen;
-      settingsOpen = previous.settingsOpen;
+      cardOrigin = previous.cardOrigin;
+      overlay = previous.overlay;
       render();
       void refreshHistory();
       return;
@@ -301,7 +321,7 @@ export function createStrandsUi() {
     // テーマ文が変わったら古い訳は使わない。パネルを開いていれば新しい文を取得する
     clueRequestSeq++;
     clueState = null;
-    if (themeOpen) {
+    if (overlay === 'theme') {
       void ensureClueTranslation();
       return;
     }
@@ -329,7 +349,10 @@ export function createStrandsUi() {
     // 表示中のカードや手動検索の通知が同じ単語なら、パネルを閉じたあとに復活しないよう消す
     const cardTerm =
       card && (card.status === 'ready' ? card.entry.term : normalizeWord(card.word));
-    if (cardTerm === term) card = null;
+    if (cardTerm === term) {
+      card = null;
+      cardOrigin = null;
+    }
     if (pendingWord && normalizeWord(pendingWord.word) === term) pendingWord = null;
     panelNotice = `「${displayWord}」を覚えた単語に移しました。今後は見つけてもカードを表示しません。`;
     await refreshHistory();
@@ -348,6 +371,19 @@ export function createStrandsUi() {
     await refreshHistory();
   }
 
+  async function deleteUntranslated(term: string): Promise<void> {
+    const entry = untranslatedWords.find((item) => item.term === term);
+    const displayWord = entry?.displayWord ?? term.toUpperCase();
+    const response = await send<ActionResponse>({ type: 'delete-untranslated', term });
+    if (!response?.ok) {
+      panelNotice = `「${displayWord}」を未翻訳リストから削除できませんでした。`;
+      render();
+      return;
+    }
+    panelNotice = `「${displayWord}」を未翻訳リストから削除しました。`;
+    await refreshHistory();
+  }
+
   async function deleteKnown(term: string): Promise<void> {
     const entry = knownWords.find((item) => item.term === term);
     const displayWord = entry?.displayWord ?? term.toUpperCase();
@@ -360,7 +396,10 @@ export function createStrandsUi() {
     // 削除した単語のカードや手動検索の通知が残っていれば、パネルを閉じたあとに復活しないよう消す
     const cardTerm =
       card && (card.status === 'ready' ? card.entry.term : normalizeWord(card.word));
-    if (cardTerm === term) card = null;
+    if (cardTerm === term) {
+      card = null;
+      cardOrigin = null;
+    }
     if (pendingWord && normalizeWord(pendingWord.word) === term) pendingWord = null;
     panelNotice = `「${displayWord}」を覚えた単語から削除しました。`;
     await refreshHistory();
@@ -392,7 +431,12 @@ export function createStrandsUi() {
 
   function onStorageChanged(changes: Record<string, unknown>, areaName: string): void {
     if (areaName !== 'local') return;
-    if (HISTORY_KEY in changes || KNOWN_KEY in changes || SETTINGS_KEY in changes) {
+    if (
+      HISTORY_KEY in changes ||
+      KNOWN_KEY in changes ||
+      UNTRANSLATED_KEY in changes ||
+      SETTINGS_KEY in changes
+    ) {
       // 別タブでの変更（履歴・覚えた単語・モード）をこのタブにも反映する
       void refreshHistory();
     }
@@ -416,6 +460,12 @@ export function createStrandsUi() {
     const kind = state.status === 'ready' ? state.entry.kind : state.kind;
 
     const head = h('div', 'sm-card-head');
+    // 単語帳から開いたときだけ、一覧へ戻るボタンを出す
+    if (cardOrigin) {
+      const backButton = makeButton('sm-icon-btn', '←', 'back-to-list');
+      backButton.setAttribute('aria-label', `単語帳の「${TAB_LABELS[cardOrigin]}」に戻る`);
+      head.appendChild(backButton);
+    }
     const headMain = h('div', 'sm-card-head-main');
 
     const wordRow = h('div', 'sm-word-row');
@@ -517,13 +567,13 @@ export function createStrandsUi() {
     }
 
     cardEl.appendChild(body);
-    cardEl.appendChild(
-      h(
-        'div',
-        'sm-foot',
-        knownTerms.has(entry.term) ? '覚えた単語に保存されています' : '単語帳に保存しました',
-      ),
-    );
+    // 単語帳から開いた場合は、すでに保存済みなので「保存しました」とは書かない
+    const savedText = knownTerms.has(entry.term)
+      ? '覚えた単語に保存されています'
+      : cardOrigin
+        ? '履歴に保存されています'
+        : '単語帳に保存しました';
+    cardEl.appendChild(h('div', 'sm-foot', savedText));
     return cardEl;
   }
 
@@ -587,10 +637,10 @@ export function createStrandsUi() {
     button.textContent = 'THEME';
     // テーマ文をまだ DOM から拾えていない読み込み直後は押せないようにする
     button.disabled = !currentClue;
-    button.setAttribute('aria-expanded', String(themeOpen));
+    button.setAttribute('aria-expanded', String(overlay === 'theme'));
     button.setAttribute(
       'aria-label',
-      `テーマの日本語訳を${themeOpen ? '閉じる' : '表示'}${currentClue ? '' : '（読み込み中）'}`,
+      `テーマの日本語訳を${overlay === 'theme' ? '閉じる' : '表示'}${currentClue ? '' : '（読み込み中）'}`,
     );
     return button;
   }
@@ -599,10 +649,10 @@ export function createStrandsUi() {
     const button = h('button', 'sm-launcher');
     button.type = 'button';
     button.dataset.action = 'toggle-wordbook';
-    button.setAttribute('aria-expanded', String(panelOpen));
+    button.setAttribute('aria-expanded', String(overlay === 'wordbook'));
     button.setAttribute(
       'aria-label',
-      `単語帳を${panelOpen ? '閉じる' : '開く'}（${history.length}語）`,
+      `単語帳を${overlay === 'wordbook' ? '閉じる' : '開く'}（${history.length}語）`,
     );
     button.appendChild(h('span', undefined, '単語帳'));
     button.appendChild(h('span', 'sm-count', String(history.length)));
@@ -615,16 +665,14 @@ export function createStrandsUi() {
     panel.setAttribute('aria-label', '単語帳');
 
     const head = h('div', 'sm-panel-head');
-    const title = h('h2', 'sm-panel-title', '単語帳');
-    title.appendChild(h('span', 'sm-panel-sub', `${history.length}語`));
-    head.appendChild(title);
+    head.appendChild(h('h2', 'sm-panel-title', '単語帳'));
 
     const closeButton = makeButton('sm-icon-btn', '×', 'toggle-wordbook');
     closeButton.setAttribute('aria-label', '単語帳を閉じる');
     head.appendChild(closeButton);
     panel.appendChild(head);
 
-    // 「履歴」と「覚えた単語」の切り替えタブ
+    // 「履歴」「覚えた単語」「未翻訳」の切り替えタブ
     const tabs = h('div', 'sm-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', '単語帳の表示切り替え');
@@ -641,78 +689,121 @@ export function createStrandsUi() {
     };
     tabs.appendChild(makeTab('history', '履歴', history.length));
     tabs.appendChild(makeTab('known', '覚えた単語', knownWords.length));
+    tabs.appendChild(makeTab('untranslated', '未翻訳', untranslatedWords.length));
     panel.appendChild(tabs);
 
-    if (panelNotice) {
-      const notice = h('p', 'sm-panel-notice', panelNotice);
-      notice.setAttribute('role', 'status');
-      panel.appendChild(notice);
-    }
-
+    const isUntranslated = panelTab === 'untranslated';
     const entries = panelTab === 'history' ? history : knownWords;
-    if (entries.length === 0) {
-      panel.appendChild(
-        h(
-          'p',
-          'sm-empty',
-          panelTab === 'history'
-            ? 'まだ単語を調べていません。Strands で単語を見つけると、ここに意味と一緒に追加されます。'
-            : '「覚えた単語」はまだありません。履歴の各行にある「覚えた」を押すと、ここに移して今後カードを表示しないようにできます。',
-        ),
-      );
+
+    /**
+     * 単語帳の 1 行。左側（単語・説明・「意味」）でカードを開き、右側にそのタブだけの操作を置く。
+     * どのタブでも同じ構造にして、押すと何が起きるかを「意味」の文字で示す。
+     */
+    const makeRow = (
+      displayWord: string,
+      term: string,
+      gloss: string,
+      openAction: 'show-word' | 'lookup-untranslated',
+      actions: HTMLButtonElement[],
+    ): HTMLLIElement => {
+      const item = h('li', 'sm-history-row');
+      const openButton = h('button', 'sm-history-item');
+      openButton.type = 'button';
+      openButton.dataset.action = openAction;
+      openButton.dataset.term = term;
+
+      const text = h('span', 'sm-history-text');
+      text.appendChild(h('span', 'sm-history-word', displayWord));
+      text.appendChild(h('span', 'sm-history-gloss', gloss));
+      openButton.appendChild(text);
+      // 矢印は CSS で足すので、読み上げでは「意味」だけになる
+      openButton.appendChild(h('span', 'sm-row-open', '意味'));
+      item.appendChild(openButton);
+
+      for (const action of actions) item.appendChild(action);
+      return item;
+    };
+
+    if (isUntranslated ? untranslatedWords.length === 0 : entries.length === 0) {
+      const emptyText =
+        panelTab === 'history'
+          ? 'まだ単語を調べていません。Strands で単語を見つけると、ここに意味と一緒に追加されます。'
+          : panelTab === 'known'
+            ? '「覚えた単語」はまだありません。履歴の各行にある「覚えた」を押すと、ここに移して今後カードを表示しないようにできます。'
+            : '未翻訳の単語はまだありません。手動モードで「×」を押した単語や、翻訳に失敗した単語がここに残ります。';
+      panel.appendChild(h('p', 'sm-empty', emptyText));
     } else {
       const list = h('ul', 'sm-history');
-      for (const entry of entries) {
-        const item = h('li', 'sm-history-row');
-        const button = h('button', 'sm-history-item');
-        button.type = 'button';
-        button.dataset.action = 'show-word';
-        button.dataset.term = entry.term;
-        button.appendChild(h('span', 'sm-history-word', entry.displayWord));
-        button.appendChild(h('span', 'sm-history-gloss', historyGloss(entry)));
-        item.appendChild(button);
-
-        if (panelTab === 'history') {
-          // 履歴側は「覚えた」だけ（削除は覚えた単語タブに置く）
-          const markButton = makeButton('sm-row-action', '覚えた', 'mark-known');
-          markButton.dataset.term = entry.term;
-          markButton.setAttribute(
-            'aria-label',
-            `${entry.displayWord} を覚えた単語にして、今後カードを表示しない`,
-          );
-          item.appendChild(markButton);
-        } else {
-          // 覚えた単語側は「覚えてない」（履歴へ戻してまた表示する）と「削除」の2ボタン
-          const unmarkButton = makeButton('sm-row-action', '覚えてない', 'unmark-known');
-          unmarkButton.dataset.term = entry.term;
-          unmarkButton.setAttribute(
-            'aria-label',
-            `${entry.displayWord} を覚えてない単語として履歴に戻す`,
-          );
-          item.appendChild(unmarkButton);
-
+      if (isUntranslated) {
+        for (const entry of untranslatedWords) {
           const deleteButton = makeButton(
             'sm-row-action sm-row-action-danger',
             '削除',
-            'delete-known',
+            'delete-untranslated',
           );
           deleteButton.dataset.term = entry.term;
           deleteButton.setAttribute(
             'aria-label',
-            `${entry.displayWord} を覚えた単語から削除する`,
+            `${entry.displayWord} を未翻訳リストから削除する`,
           );
-          item.appendChild(deleteButton);
+          list.appendChild(
+            makeRow(entry.displayWord, entry.term, '未翻訳', 'lookup-untranslated', [deleteButton]),
+          );
         }
-        list.appendChild(item);
+      } else {
+        for (const entry of entries) {
+          const actions: HTMLButtonElement[] = [];
+          if (panelTab === 'history') {
+            // 履歴側は「覚えた」だけ（削除は覚えた単語タブに置く）
+            const markButton = makeButton('sm-row-action', '覚えた', 'mark-known');
+            markButton.dataset.term = entry.term;
+            markButton.setAttribute(
+              'aria-label',
+              `${entry.displayWord} を覚えた単語にして、今後カードを表示しない`,
+            );
+            actions.push(markButton);
+          } else {
+            // 覚えた単語側は「覚えてない」（履歴へ戻してまた表示する）と「削除」の2ボタン
+            const unmarkButton = makeButton('sm-row-action', '覚えてない', 'unmark-known');
+            unmarkButton.dataset.term = entry.term;
+            unmarkButton.setAttribute(
+              'aria-label',
+              `${entry.displayWord} を覚えてない単語として履歴に戻す`,
+            );
+            actions.push(unmarkButton);
+
+            const deleteButton = makeButton(
+              'sm-row-action sm-row-action-danger',
+              '削除',
+              'delete-known',
+            );
+            deleteButton.dataset.term = entry.term;
+            deleteButton.setAttribute(
+              'aria-label',
+              `${entry.displayWord} を覚えた単語から削除する`,
+            );
+            actions.push(deleteButton);
+          }
+          list.appendChild(
+            makeRow(entry.displayWord, entry.term, historyGloss(entry), 'show-word', actions),
+          );
+        }
       }
       panel.appendChild(list);
     }
 
+    // フッターは通常、操作の説明を 1 行だけ出す。操作直後は同じ場所を結果メッセージに差し替え、
+    // 一覧が上下に動かないようにする。
     const foot = h('div', 'sm-panel-foot');
+    const footNote = h(
+      'span',
+      `sm-panel-foot-note${panelNotice ? ' is-notice' : ''}`,
+      panelNotice ?? TAB_HINTS[panelTab],
+    );
+    if (panelNotice) footNote.setAttribute('role', 'status');
+    foot.appendChild(footNote);
     if (panelTab === 'history') {
-      foot.appendChild(makeButton('sm-btn', '履歴をクリア', 'clear-history'));
-    } else {
-      foot.appendChild(h('span', 'sm-panel-foot-note', '見つけても自動でカードを表示しません'));
+      foot.appendChild(makeButton('sm-btn sm-panel-clear', '履歴をクリア', 'clear-history'));
     }
     panel.appendChild(foot);
     return panel;
@@ -723,8 +814,8 @@ export function createStrandsUi() {
     button.type = 'button';
     button.dataset.action = 'toggle-settings';
     button.textContent = '設定';
-    button.setAttribute('aria-expanded', String(settingsOpen));
-    button.setAttribute('aria-label', `設定を${settingsOpen ? '閉じる' : '開く'}`);
+    button.setAttribute('aria-expanded', String(overlay === 'settings'));
+    button.setAttribute('aria-label', `設定を${overlay === 'settings' ? '閉じる' : '開く'}`);
     return button;
   }
 
@@ -741,7 +832,7 @@ export function createStrandsUi() {
     panel.appendChild(head);
 
     const body = h('div', 'sm-settings-body');
-    body.appendChild(h('div', 'sm-settings-label', '単語の訳を表示するタイミング'));
+    body.appendChild(h('div', 'sm-settings-label', '単語の意味を表示するタイミング'));
 
     const options: Array<{ mode: LookupMode; title: string; description: string }> = [
       {
@@ -752,7 +843,7 @@ export function createStrandsUi() {
       {
         mode: 'manual',
         title: '手動モード',
-        description: '単語を見つけても検索せず、「訳を表示」を押したときだけ表示します。',
+        description: '単語を見つけても検索せず、「意味を表示」を押したときだけ表示します。',
       },
     ];
     const group = h('div', 'sm-mode-options');
@@ -786,20 +877,20 @@ export function createStrandsUi() {
     return panel;
   }
 
-  /** 手動モードで見つけた単語を、検索せずに「訳を表示」するか選ぶ通知バー */
+  /** 手動モードで見つけた単語を、検索せずに「意味を表示」するか選ぶ通知バー */
   function renderPending(pending: PendingWord): HTMLElement {
     const bar = h('section', 'sm-pending');
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', '見つけた単語の訳を表示');
+    bar.setAttribute('aria-label', '見つけた単語の意味を表示');
 
     const main = h('div', 'sm-pending-main');
     main.appendChild(h('div', 'sm-pending-label', '見つけた単語'));
     main.appendChild(h('div', 'sm-pending-word', pending.word));
     bar.appendChild(main);
 
-    bar.appendChild(makeButton('sm-pending-btn', '訳を表示', 'lookup-pending'));
+    bar.appendChild(makeButton('sm-pending-btn', '意味を表示', 'lookup-pending'));
     const closeButton = makeButton('sm-icon-btn', '×', 'dismiss-pending');
-    closeButton.setAttribute('aria-label', '訳を表示せずに通知を閉じる');
+    closeButton.setAttribute('aria-label', '意味を表示せずに通知を閉じる');
     bar.appendChild(closeButton);
     return bar;
   }
@@ -816,11 +907,11 @@ export function createStrandsUi() {
     if (!root) return;
     root.replaceChildren();
 
-    if (themeOpen) {
+    if (overlay === 'theme') {
       root.appendChild(renderThemePanel());
-    } else if (panelOpen) {
+    } else if (overlay === 'wordbook') {
       root.appendChild(renderPanel());
-    } else if (settingsOpen) {
+    } else if (overlay === 'settings') {
       root.appendChild(renderSettingsPanel());
     } else if (card) {
       root.appendChild(renderCard(card));
@@ -839,28 +930,34 @@ export function createStrandsUi() {
     switch (actionElement.dataset.action) {
       case 'close-card':
         card = null;
+        cardOrigin = null;
         render();
         break;
 
+      case 'back-to-list': {
+        // 単語帳から開いたカードを閉じ、開いていたタブへ戻す
+        const tab = cardOrigin ?? panelTab;
+        card = null;
+        cardOrigin = null;
+        panelTab = tab;
+        panelNotice = null;
+        overlay = 'wordbook';
+        render();
+        void refreshHistory();
+        break;
+      }
+
       case 'toggle-theme': {
-        const next = !themeOpen;
-        themeOpen = next;
-        if (next) {
-          panelOpen = false;
-          settingsOpen = false;
-        }
+        const next = overlay !== 'theme';
+        overlay = next ? 'theme' : null;
         render();
         if (next) void ensureClueTranslation();
         break;
       }
 
       case 'toggle-wordbook': {
-        const next = !panelOpen;
-        panelOpen = next;
-        if (next) {
-          themeOpen = false;
-          settingsOpen = false;
-        }
+        const next = overlay !== 'wordbook';
+        overlay = next ? 'wordbook' : null;
         // 開き直したときに前回の操作メッセージが残らないようにする
         panelNotice = null;
         render();
@@ -869,20 +966,16 @@ export function createStrandsUi() {
       }
 
       case 'toggle-settings': {
-        const next = !settingsOpen;
-        settingsOpen = next;
-        if (next) {
-          themeOpen = false;
-          panelOpen = false;
-          settingsError = null;
-        }
+        const next = overlay !== 'settings';
+        overlay = next ? 'settings' : null;
+        if (next) settingsError = null;
         render();
         break;
       }
 
       case 'switch-tab': {
         const tab = actionElement.dataset.tab;
-        if (tab === 'history' || tab === 'known') {
+        if (tab === 'history' || tab === 'known' || tab === 'untranslated') {
           panelTab = tab;
           panelNotice = null;
           render();
@@ -905,6 +998,27 @@ export function createStrandsUi() {
       case 'delete-known': {
         const term = actionElement.dataset.term;
         if (term) void deleteKnown(term);
+        break;
+      }
+
+      case 'lookup-untranslated': {
+        const term = actionElement.dataset.term;
+        const entry = term
+          ? untranslatedWords.find((item) => item.term === term)
+          : undefined;
+        // 意味を表示できたらバックグラウンドが未翻訳リストから外し、履歴へ追加する
+        if (entry) {
+          void handleWord(entry.displayWord, entry.kind, {
+            manualRequest: true,
+            origin: 'untranslated',
+          });
+        }
+        break;
+      }
+
+      case 'delete-untranslated': {
+        const term = actionElement.dataset.term;
+        if (term) void deleteUntranslated(term);
         break;
       }
 
@@ -934,9 +1048,8 @@ export function createStrandsUi() {
           : undefined;
         if (entry) {
           card = { status: 'ready', entry };
-          panelOpen = false;
-          themeOpen = false;
-          settingsOpen = false;
+          cardOrigin = panelTab;
+          overlay = null;
           render();
         }
         break;
@@ -946,7 +1059,13 @@ export function createStrandsUi() {
         const word = actionElement.dataset.word;
         const kind = actionElement.dataset.kind as WordKind | undefined;
         // 再試行はユーザーの明示操作なので、手動モードでも通知バーを経由せずすぐ調べる
-        if (word && kind) void handleWord(word, kind, { manualRequest: true });
+        // 単語帳から開いたカードなら、戻り先のタブを引き継ぐ
+        if (word && kind) {
+          void handleWord(word, kind, {
+            manualRequest: true,
+            origin: cardOrigin ?? undefined,
+          });
+        }
         break;
       }
 

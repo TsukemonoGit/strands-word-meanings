@@ -34,9 +34,27 @@ describe('拡張 UI のボタン配色', () => {
     expect(styles).toMatch(/background-color:\s*#d4ebfb\s*;/);
   });
 
-  it('手動モードの通知バーは「訳を表示」ボタンと濃色の文字色を持つ', () => {
+  it('手動モードの通知バーは「意味を表示」ボタンと濃色の文字色を持つ', () => {
     expect(styles).toMatch(/\.sm-pending-btn\s*\{[^}]*background-color:\s*#0f4f7a\s*;/);
     expect(styles).toMatch(/\.sm-pending-btn\s*\{[^}]*color:\s*#ffffff\s*;/);
     expect(styles).toMatch(/\.sm-pending-word\s*\{[^}]*color:\s*#111111\s*;/);
+  });
+});
+
+describe('単語帳の行レイアウト', () => {
+  it('行は横並びにして、押すと意味を表示することを「意味 ›」で示す', () => {
+    // 行全体を縦積みのボタンにすると、右の操作ボタンと押し間違えやすい
+    const rowRule = /\.sm-history-item\s*\{([^}]*)\}/.exec(styles);
+    expect(rowRule).not.toBeNull();
+    expect(rowRule?.[1]).toMatch(/flex-direction:\s*row\s*;/);
+    expect(styles).toMatch(/\.sm-row-open::after\s*\{\s*content:\s*" ›";\s*\}/);
+  });
+
+  it('フッターは説明と操作を左右に分け、操作結果は同じ場所に出す', () => {
+    const footRule = /\.sm-panel-foot\s*\{([^}]*)\}/.exec(styles);
+    expect(footRule).not.toBeNull();
+    expect(footRule?.[1]).toMatch(/justify-content:\s*space-between\s*;/);
+    // 操作結果を別の行として挿し込むと一覧が上下に動くため、説明文を差し替える
+    expect(styles).toMatch(/\.sm-panel-foot-note\.is-notice\s*\{[^}]*color:\s*#0f4f7a\s*;/);
   });
 });

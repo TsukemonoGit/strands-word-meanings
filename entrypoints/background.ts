@@ -11,9 +11,15 @@ import type {
   RuntimeMessage,
   SetModeResponse,
   ThemeTranslationResponse,
+  UntranslatedWord,
   WordEntry,
   WordKind,
 } from '../lib/types';
+import {
+  UNTRANSLATED_KEY,
+  addUntranslatedWord,
+  removeUntranslatedWord,
+} from '../lib/untranslated';
 import {
   HISTORY_KEY,
   HISTORY_LIMIT,
@@ -62,6 +68,26 @@ function isLookupData(value: unknown): value is LookupData {
   );
 }
 
+function isWordKind(value: unknown): value is WordKind {
+  return (
+    value === 'theme' ||
+    value === 'spangram' ||
+    value === 'non-theme' ||
+    value === 'already-found'
+  );
+}
+
+function isUntranslatedWord(value: unknown): value is UntranslatedWord {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.displayWord === 'string' &&
+    typeof record.term === 'string' &&
+    isWordKind(record.kind) &&
+    typeof record.foundAt === 'number'
+  );
+}
+
 function isWordEntry(value: unknown): value is WordEntry {
   if (!isLookupData(value)) return false;
   const record = value as unknown as Record<string, unknown>;
@@ -92,6 +118,29 @@ async function readKnownWords(): Promise<WordEntry[]> {
 
 async function readSettings(): Promise<ExtensionSettings> {
   return parseSettings(await readStorage<unknown>(SETTINGS_KEY, null));
+}
+
+async function readUntranslated(): Promise<UntranslatedWord[]> {
+  const items = await readStorage<unknown>(UNTRANSLATED_KEY, []);
+  return Array.isArray(items) ? items.filter(isUntranslatedWord) : [];
+}
+
+async function saveUntranslatedWord(entry: UntranslatedWord): Promise<void> {
+  await enqueueWrite(async () => {
+    const list = await readUntranslated();
+    await browser.storage.local.set({
+      [UNTRANSLATED_KEY]: addUntranslatedWord(list, entry),
+    });
+  });
+}
+
+async function deleteUntranslatedWord(term: string): Promise<void> {
+  await enqueueWrite(async () => {
+    const list = await readUntranslated();
+    const next = removeUntranslatedWord(list, term);
+    if (next.length === list.length) return;
+    await browser.storage.local.set({ [UNTRANSLATED_KEY]: next });
+  });
 }
 
 async function saveCacheEntry(term: string, data: LookupData): Promise<void> {
@@ -195,6 +244,29 @@ async function handleDeleteKnown(rawTerm: string): Promise<ActionResponse> {
   return { ok: true };
 }
 
+async function handleAddUntranslated(rawWord: string, kind: WordKind): Promise<ActionResponse> {
+  const displayWord = rawWord.trim().toUpperCase();
+  const term = normalizeWord(rawWord);
+  if (!term || !isWordKind(kind)) {
+    return { ok: false, error: '単語として認識できませんでした。' };
+  }
+
+  // 覚えた単語は未翻訳リストにも残さない
+  const known = await readKnownWords();
+  if (isWordKnown(known, term)) return { ok: true };
+
+  await saveUntranslatedWord({ displayWord, term, kind, foundAt: Date.now() });
+  return { ok: true };
+}
+
+async function handleDeleteUntranslated(rawTerm: string): Promise<ActionResponse> {
+  const term = normalizeWord(rawTerm);
+  if (!term) return { ok: false, error: '単語として認識できませんでした。' };
+
+  await deleteUntranslatedWord(term);
+  return { ok: true };
+}
+
 async function handleUnmarkKnown(rawTerm: string): Promise<ActionResponse> {
   const term = normalizeWord(rawTerm);
   if (!term) return { ok: false, error: '単語として認識できませんでした。' };
@@ -241,9 +313,18 @@ async function handleLookup(word: string, kind: WordKind): Promise<LookupRespons
     lookedUpAt: Date.now(),
   };
 
-  // 取得に失敗した単語は単語帳・キャッシュに残さない（再試行できるようにするため）
   if (data.source !== 'none') {
     await upsertHistory(entry);
+    // 訳を表示できた単語は未翻訳リストから外す
+    await deleteUntranslatedWord(term);
+  } else {
+    // 翻訳に失敗した単語は、あとで調べられるよう未翻訳リストへ残す
+    await saveUntranslatedWord({
+      displayWord,
+      term,
+      kind,
+      foundAt: entry.lookedUpAt,
+    });
   }
   return { ok: true, entry };
 }
@@ -262,12 +343,13 @@ export default defineBackground(() => {
         return true;
 
       case 'history':
-        Promise.all([readHistory(), readKnownWords(), readSettings()])
-          .then(([items, known, settings]) =>
+        Promise.all([readHistory(), readKnownWords(), readSettings(), readUntranslated()])
+          .then(([items, known, settings, untranslated]) =>
             sendResponse({
               ok: true,
               items,
               known,
+              untranslated,
               mode: settings.lookupMode,
             } satisfies HistoryResponse),
           )
@@ -299,6 +381,22 @@ export default defineBackground(() => {
 
       case 'unmark-known':
         handleUnmarkKnown(message.term)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'add-untranslated':
+        handleAddUntranslated(message.word, message.kind)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'delete-untranslated':
+        handleDeleteUntranslated(message.term)
           .then((response) => sendResponse(response))
           .catch((error: unknown) =>
             sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),

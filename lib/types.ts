@@ -39,6 +39,14 @@ export interface WordEntry extends LookupData {
   lookedUpAt: number;
 }
 
+/** 見つけたが訳を表示していない単語（あとで調べる用） */
+export interface UntranslatedWord {
+  displayWord: string;
+  term: string;
+  kind: WordKind;
+  foundAt: number;
+}
+
 export type RuntimeMessage =
   | { type: 'lookup'; word: string; kind: WordKind }
   | { type: 'history' }
@@ -46,6 +54,8 @@ export type RuntimeMessage =
   | { type: 'delete-known'; term: string }
   | { type: 'unmark-known'; term: string }
   | { type: 'mark-known'; term: string }
+  | { type: 'add-untranslated'; word: string; kind: WordKind }
+  | { type: 'delete-untranslated'; term: string }
   | { type: 'set-mode'; mode: LookupMode }
   | { type: 'translate-clue'; text: string };
 
@@ -60,6 +70,7 @@ export type HistoryResponse =
       ok: true;
       items: WordEntry[];
       known: WordEntry[];
+      untranslated: UntranslatedWord[];
       mode: LookupMode;
     }
   | { ok: false; error: string };

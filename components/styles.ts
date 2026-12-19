@@ -88,6 +88,7 @@ export const styles = `
 }
 
 .sm-card-head-main {
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -554,14 +555,7 @@ export const styles = `
   color: #111111;
 }
 
-.sm-panel-sub {
-  margin-left: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: #4a4538;
-}
-
-/* 単語帳パネル内の「履歴」「覚えた単語」タブ */
+/* 単語帳パネル内の「履歴」「覚えた単語」「未翻訳」タブ */
 .sm-tabs {
   display: flex;
   gap: 4px;
@@ -619,16 +613,6 @@ export const styles = `
   color: #4f3d00;
 }
 
-.sm-panel-notice {
-  margin: 0;
-  padding: 8px 14px;
-  background-color: #eef6fc;
-  border-bottom: 1px solid #c9e0f2;
-  color: #0f4f7a;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
 .sm-history {
   flex: 1 1 auto;
   min-height: 0;
@@ -645,15 +629,17 @@ export const styles = `
 .sm-history-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .sm-history-item {
   pointer-events: auto;
   appearance: none;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
@@ -664,6 +650,28 @@ export const styles = `
   color: #111111;
   text-align: left;
   cursor: pointer;
+}
+
+/* 行の左側（単語と説明） */
+.sm-history-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* 行を押すと意味を表示することを、押す前に示すラベル */
+.sm-row-open {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f4f7a;
+  white-space: nowrap;
+}
+
+.sm-row-open::after {
+  content: " ›";
 }
 
 .sm-row-action {
@@ -695,9 +703,34 @@ export const styles = `
   background-color: #fbecec;
 }
 
+.sm-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px 10px;
+  background-color: #f7f3e6;
+  border-top: 1px solid #d8d1bf;
+}
+
 .sm-panel-foot-note {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   color: #4a4538;
+}
+
+/* 操作の結果は、説明文と同じ場所を差し替えて出す（一覧が動かない） */
+.sm-panel-foot-note.is-notice {
+  color: #0f4f7a;
+  font-weight: 700;
+}
+
+/* フッターの「履歴をクリア」は、注記と並ぶので小さめにする */
+.sm-panel-clear {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  font-size: 11px;
 }
 
 .sm-history-item:hover {
@@ -709,6 +742,7 @@ export const styles = `
   font-weight: 800;
   letter-spacing: 0.03em;
   color: #111111;
+  overflow-wrap: anywhere;
 }
 
 .sm-history-gloss {
@@ -725,14 +759,6 @@ export const styles = `
   padding: 18px 16px;
   font-size: 13px;
   color: #3f3a30;
-}
-
-.sm-panel-foot {
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 14px 10px;
-  background-color: #f7f3e6;
-  border-top: 1px solid #d8d1bf;
 }
 
 /* 設定パネル（自動モード / 手動モードの切り替え） */
@@ -975,10 +1001,22 @@ export const styles = `
     font-size: 13px;
   }
 
+  /* 「意味 ›」は行の中で縦中央に置く。文字を少し大きくして読みやすくする */
+  .sm-row-open {
+    font-size: 12px;
+  }
+
   .sm-btn {
     min-height: 40px;
     padding: 8px 14px;
     font-size: 13px;
+  }
+
+  /* フッターの注記と横に並ぶため、クリアボタンだけは低めにする */
+  .sm-panel-clear {
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 12px;
   }
 
   .sm-pending {
