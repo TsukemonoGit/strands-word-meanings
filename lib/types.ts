@@ -43,8 +43,9 @@ export type RuntimeMessage =
   | { type: 'lookup'; word: string; kind: WordKind }
   | { type: 'history' }
   | { type: 'clear-history' }
-  | { type: 'mark-known'; term: string }
+  | { type: 'delete-known'; term: string }
   | { type: 'unmark-known'; term: string }
+  | { type: 'mark-known'; term: string }
   | { type: 'set-mode'; mode: LookupMode }
   | { type: 'translate-clue'; text: string };
 

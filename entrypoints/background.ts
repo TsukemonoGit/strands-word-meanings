@@ -16,15 +16,16 @@ import type {
 } from '../lib/types';
 import {
   HISTORY_KEY,
+  HISTORY_LIMIT,
   KNOWN_KEY,
   isWordKnown,
   markWordKnown,
-  unmarkWordKnown,
+  removeKnownWord,
+  restoreKnownWord,
 } from '../lib/wordbook';
 
 const CACHE_KEY = 'strands-meaning:cache:v1';
 const CLUE_CACHE_KEY = 'strands-meaning:clue-cache:v1';
-const HISTORY_LIMIT = 200;
 
 type CacheMap = Record<string, LookupData>;
 type ClueCacheMap = Record<string, string>;
@@ -181,15 +182,32 @@ async function handleMarkKnown(rawTerm: string): Promise<ActionResponse> {
   return { ok: true };
 }
 
-async function handleUnmarkKnown(rawTerm: string): Promise<ActionResponse> {
+async function handleDeleteKnown(rawTerm: string): Promise<ActionResponse> {
   const term = normalizeWord(rawTerm);
   if (!term) return { ok: false, error: '単語として認識できませんでした。' };
 
   await enqueueWrite(async () => {
     const known = await readKnownWords();
-    const nextKnown = unmarkWordKnown(known, term);
+    const nextKnown = removeKnownWord(known, term);
     if (nextKnown.length === known.length) return;
     await browser.storage.local.set({ [KNOWN_KEY]: nextKnown });
+  });
+  return { ok: true };
+}
+
+async function handleUnmarkKnown(rawTerm: string): Promise<ActionResponse> {
+  const term = normalizeWord(rawTerm);
+  if (!term) return { ok: false, error: '単語として認識できませんでした。' };
+
+  await enqueueWrite(async () => {
+    const [known, history] = await Promise.all([readKnownWords(), readHistory()]);
+    const result = restoreKnownWord(known, history, term);
+    if (!result.restored) return;
+    // 覚えた単語から外して履歴へ戻すところまでを 1 回の storage 書き込みで済ませる
+    await browser.storage.local.set({
+      [HISTORY_KEY]: result.history,
+      [KNOWN_KEY]: result.known,
+    });
   });
   return { ok: true };
 }
@@ -271,8 +289,8 @@ export default defineBackground(() => {
           );
         return true;
 
-      case 'mark-known':
-        handleMarkKnown(message.term)
+      case 'delete-known':
+        handleDeleteKnown(message.term)
           .then((response) => sendResponse(response))
           .catch((error: unknown) =>
             sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
@@ -281,6 +299,14 @@ export default defineBackground(() => {
 
       case 'unmark-known':
         handleUnmarkKnown(message.term)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'mark-known':
+        handleMarkKnown(message.term)
           .then((response) => sendResponse(response))
           .catch((error: unknown) =>
             sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),

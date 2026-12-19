@@ -306,11 +306,29 @@ export function createStrandsUi() {
     const displayWord = entry?.displayWord ?? term.toUpperCase();
     const response = await send<ActionResponse>({ type: 'unmark-known', term });
     if (!response?.ok) {
-      panelNotice = `「${displayWord}」を覚えた単語から戻せませんでした。`;
+      panelNotice = `「${displayWord}」を履歴に戻せませんでした。`;
       render();
       return;
     }
-    panelNotice = `「${displayWord}」を覚えた単語から戻しました。次回見つけるとカードを表示します。`;
+    panelNotice = `「${displayWord}」を履歴に戻しました。次回見つけるとまたカードを表示します。`;
+    await refreshHistory();
+  }
+
+  async function deleteKnown(term: string): Promise<void> {
+    const entry = knownWords.find((item) => item.term === term);
+    const displayWord = entry?.displayWord ?? term.toUpperCase();
+    const response = await send<ActionResponse>({ type: 'delete-known', term });
+    if (!response?.ok) {
+      panelNotice = `「${displayWord}」を覚えた単語から削除できませんでした。`;
+      render();
+      return;
+    }
+    // 削除した単語のカードや手動検索の通知が残っていれば、パネルを閉じたあとに復活しないよう消す
+    const cardTerm =
+      card && (card.status === 'ready' ? card.entry.term : normalizeWord(card.word));
+    if (cardTerm === term) card = null;
+    if (pendingWord && normalizeWord(pendingWord.word) === term) pendingWord = null;
+    panelNotice = `「${displayWord}」を覚えた単語から削除しました。`;
     await refreshHistory();
   }
 
@@ -591,20 +609,37 @@ export function createStrandsUi() {
         button.appendChild(h('span', 'sm-history-gloss', historyGloss(entry)));
         item.appendChild(button);
 
-        const isHistory = panelTab === 'history';
-        const actionButton = makeButton(
-          'sm-row-action',
-          isHistory ? '覚えた' : '戻す',
-          isHistory ? 'mark-known' : 'unmark-known',
-        );
-        actionButton.dataset.term = entry.term;
-        actionButton.setAttribute(
-          'aria-label',
-          isHistory
-            ? `${entry.displayWord} を覚えた単語にして、今後カードを表示しない`
-            : `${entry.displayWord} を覚えた単語から戻す`,
-        );
-        item.appendChild(actionButton);
+        if (panelTab === 'history') {
+          // 履歴側は「覚えた」だけ（削除は覚えた単語タブに置く）
+          const markButton = makeButton('sm-row-action', '覚えた', 'mark-known');
+          markButton.dataset.term = entry.term;
+          markButton.setAttribute(
+            'aria-label',
+            `${entry.displayWord} を覚えた単語にして、今後カードを表示しない`,
+          );
+          item.appendChild(markButton);
+        } else {
+          // 覚えた単語側は「覚えてない」（履歴へ戻してまた表示する）と「削除」の2ボタン
+          const unmarkButton = makeButton('sm-row-action', '覚えてない', 'unmark-known');
+          unmarkButton.dataset.term = entry.term;
+          unmarkButton.setAttribute(
+            'aria-label',
+            `${entry.displayWord} を覚えてない単語として履歴に戻す`,
+          );
+          item.appendChild(unmarkButton);
+
+          const deleteButton = makeButton(
+            'sm-row-action sm-row-action-danger',
+            '削除',
+            'delete-known',
+          );
+          deleteButton.dataset.term = entry.term;
+          deleteButton.setAttribute(
+            'aria-label',
+            `${entry.displayWord} を覚えた単語から削除する`,
+          );
+          item.appendChild(deleteButton);
+        }
         list.appendChild(item);
       }
       panel.appendChild(list);
@@ -804,6 +839,12 @@ export function createStrandsUi() {
         break;
       }
 
+      case 'delete-known': {
+        const term = actionElement.dataset.term;
+        if (term) void deleteKnown(term);
+        break;
+      }
+
       case 'set-mode': {
         const mode = actionElement.dataset.mode;
         if (mode === 'auto' || mode === 'manual') void setMode(mode);
@@ -823,7 +864,11 @@ export function createStrandsUi() {
 
       case 'show-word': {
         const term = actionElement.dataset.term;
-        const entry = term ? history.find((item) => item.term === term) : undefined;
+        // 覚えた単語タブの行からも意味カードを開けるよう、履歴と覚えた単語の両方から探す
+        const entry = term
+          ? (history.find((item) => item.term === term) ??
+            knownWords.find((item) => item.term === term))
+          : undefined;
         if (entry) {
           card = { status: 'ready', entry };
           panelOpen = false;

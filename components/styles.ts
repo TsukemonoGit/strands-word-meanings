@@ -649,6 +649,15 @@ export const styles = `
   background-color: #f1ecdf;
 }
 
+.sm-row-action-danger {
+  border-color: #d8b4b4;
+  color: #8a1f1f;
+}
+
+.sm-row-action-danger:hover {
+  background-color: #fbecec;
+}
+
 .sm-panel-foot-note {
   font-size: 11px;
   color: #4a4538;
