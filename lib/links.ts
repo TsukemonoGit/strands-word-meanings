@@ -4,6 +4,12 @@ export interface WordLinks {
   googleTranslate: string;
 }
 
+/** 英文を Google 翻訳で開く URL を組み立てる（翻訳の取得に失敗しても自分で確認できるように）。 */
+export function buildTranslateLink(text: string): string {
+  const encoded = encodeURIComponent(text.trim());
+  return `https://translate.google.com/?sl=en&tl=ja&text=${encoded}&op=translate`;
+}
+
 /**
  * 単語から Weblio 英和辞典と Google 翻訳の URL を組み立てる。
  *
@@ -15,6 +21,6 @@ export function buildWordLinks(word: string): WordLinks {
   const encoded = encodeURIComponent(normalized);
   return {
     weblio: `https://ejje.weblio.jp/content/${encoded}`,
-    googleTranslate: `https://translate.google.com/?sl=en&tl=ja&text=${encoded}&op=translate`,
+    googleTranslate: buildTranslateLink(normalized),
   };
 }

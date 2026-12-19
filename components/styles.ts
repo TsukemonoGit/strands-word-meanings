@@ -143,6 +143,32 @@ export const styles = `
   border-radius: 3px;
 }
 
+/* 単語・テーマをクリップボードへコピーするボタン */
+.sm-copy-btn {
+  pointer-events: auto;
+  appearance: none;
+  padding: 1px 7px;
+  border: 1px solid #a89f8a;
+  border-radius: 6px;
+  background-color: #ffffff;
+  color: #1f1c17;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sm-copy-btn:hover {
+  background-color: #f1ecdf;
+}
+
+.sm-copy-btn:focus-visible {
+  outline: 2px solid #1c6fa8;
+  outline-offset: 2px;
+}
+
 .sm-phonetic {
   margin-top: 2px;
   font-size: 13px;
@@ -408,6 +434,17 @@ export const styles = `
   font-size: 11px;
   color: #4a4538;
   overflow-wrap: anywhere;
+}
+
+/* テーマの翻訳リンクとコピー。翻訳に失敗しても外部サイトで確認できるよう常設する */
+.sm-clue-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #d8d1bf;
 }
 
 .sm-clue .sm-loading {

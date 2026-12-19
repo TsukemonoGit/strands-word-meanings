@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { normalizeWord } from '../lib/dictionary';
-import { buildWordLinks } from '../lib/links';
+import { buildTranslateLink, buildWordLinks } from '../lib/links';
 import { SETTINGS_KEY } from '../lib/settings';
 import type {
   ActionResponse,
@@ -106,6 +106,40 @@ function makeExternalLink(className: string, label: string, href: string): HTMLA
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   return link;
+}
+
+/**
+ * テキストをクリップボードへコピーする。
+ *
+ * Clipboard API が権限や非セキュアコンテキストで使えない場合に備え、
+ * 一時的な textarea と execCommand でフォールバックする。
+ */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // フォールバックへ進む
+  }
+
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.setAttribute('aria-hidden', 'true');
+  area.style.position = 'fixed';
+  area.style.top = '0';
+  area.style.left = '0';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  return copied;
 }
 
 export function createStrandsUi() {
@@ -332,6 +366,15 @@ export function createStrandsUi() {
     await refreshHistory();
   }
 
+  /** コピー結果をボタンの文言で短時間だけ知らせる */
+  async function copyValue(text: string, button: HTMLElement): Promise<void> {
+    const copied = await copyText(text);
+    button.textContent = copied ? 'コピーしました' : 'コピーできません';
+    window.setTimeout(() => {
+      button.textContent = 'コピー';
+    }, 1600);
+  }
+
   async function setMode(mode: LookupMode): Promise<void> {
     if (mode === lookupMode) return;
     const response = await send<SetModeResponse>({ type: 'set-mode', mode });
@@ -388,6 +431,10 @@ export function createStrandsUi() {
     googleLink.setAttribute('aria-label', `${displayWord} を Google 翻訳で開く（新しいタブ）`);
     wordLinks.appendChild(weblioLink);
     wordLinks.appendChild(googleLink);
+    const copyButton = makeButton('sm-copy-btn', 'コピー', 'copy-word');
+    copyButton.dataset.word = displayWord;
+    copyButton.setAttribute('aria-label', `${displayWord} をコピー`);
+    wordLinks.appendChild(copyButton);
     wordRow.appendChild(wordLinks);
 
     headMain.appendChild(wordRow);
@@ -512,6 +559,22 @@ export function createStrandsUi() {
     } else {
       body.appendChild(h('p', 'sm-clue-ja', state.translation));
       body.appendChild(h('p', 'sm-clue-en', state.clue));
+    }
+
+    if (currentClue) {
+      // 翻訳の取得に失敗しても自分で確認できるよう、翻訳リンクとコピーを常設する
+      const tools = h('div', 'sm-clue-tools');
+      const translateLink = makeExternalLink(
+        'sm-word-link',
+        'Google 翻訳',
+        buildTranslateLink(currentClue),
+      );
+      translateLink.setAttribute('aria-label', 'テーマの英文を Google 翻訳で開く（新しいタブ）');
+      tools.appendChild(translateLink);
+      const copyButton = makeButton('sm-btn', 'コピー', 'copy-clue');
+      copyButton.setAttribute('aria-label', 'テーマの英文をコピー');
+      tools.appendChild(copyButton);
+      body.appendChild(tools);
     }
     clueEl.appendChild(body);
     return clueEl;
@@ -889,6 +952,16 @@ export function createStrandsUi() {
 
       case 'retry-clue':
         void ensureClueTranslation(true);
+        break;
+
+      case 'copy-word': {
+        const word = actionElement.dataset.word;
+        if (word) void copyValue(word, actionElement);
+        break;
+      }
+
+      case 'copy-clue':
+        if (currentClue) void copyValue(currentClue, actionElement);
         break;
 
       case 'clear-history':
