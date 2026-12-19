@@ -1,6 +1,14 @@
 /** Strands 上で単語が確定したときの種類 */
 export type WordKind = 'theme' | 'spangram' | 'non-theme' | 'already-found';
 
+/** 単語を見つけたときの検索モード */
+export type LookupMode = 'auto' | 'manual';
+
+/** ブラウザ内に保存する拡張機能の設定 */
+export interface ExtensionSettings {
+  lookupMode: LookupMode;
+}
+
 /** 1 つの語義 */
 export interface WordSense {
   partOfSpeech: string;
@@ -35,17 +43,31 @@ export type RuntimeMessage =
   | { type: 'lookup'; word: string; kind: WordKind }
   | { type: 'history' }
   | { type: 'clear-history' }
+  | { type: 'mark-known'; term: string }
+  | { type: 'unmark-known'; term: string }
+  | { type: 'set-mode'; mode: LookupMode }
   | { type: 'translate-clue'; text: string };
 
 export type LookupResponse =
   | { ok: true; entry: WordEntry }
+  // 「覚えた単語」に登録済みのためカードを表示しない
+  | { ok: true; skipped: true }
   | { ok: false; error: string };
 
 export type HistoryResponse =
-  | { ok: true; items: WordEntry[] }
+  | {
+      ok: true;
+      items: WordEntry[];
+      known: WordEntry[];
+      mode: LookupMode;
+    }
   | { ok: false; error: string };
 
-export type ClearHistoryResponse = { ok: true } | { ok: false; error: string };
+export type ActionResponse = { ok: true } | { ok: false; error: string };
+
+export type SetModeResponse =
+  | { ok: true; mode: LookupMode }
+  | { ok: false; error: string };
 
 export type ThemeTranslationResponse =
   | { ok: true; translation: string }

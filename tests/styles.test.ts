@@ -10,7 +10,7 @@ describe('拡張 UI のボタン配色', () => {
     expect(rootButtonRule?.[1]).not.toMatch(/(^|[;\s])color\s*:/);
   });
 
-  it('THEME と単語帳は外枠・角丸を共有する結合ピルにする', () => {
+  it('THEME・単語帳・設定は外枠・角丸を共有する結合ピルにする', () => {
     const groupRule = /\.sm-buttons\s*\{([^}]*)\}/.exec(styles);
     expect(groupRule).not.toBeNull();
     expect(groupRule?.[1]).toMatch(/border:\s*1px solid #111111\s*;/);
@@ -18,8 +18,10 @@ describe('拡張 UI のボタン配色', () => {
     expect(groupRule?.[1]).toMatch(/overflow:\s*hidden\s*;/);
   });
 
-  it('両ボタンは白背景に濃色文字で揃え、個別の枠や影を持たない', () => {
-    const sharedRule = /\.sm-theme-btn,\s*\.sm-launcher\s*\{([^}]*)\}/.exec(styles);
+  it('3 つのボタンは白背景に濃色文字で揃え、個別の枠や影を持たない', () => {
+    const sharedRule = /\.sm-theme-btn,\s*\.sm-launcher,\s*\.sm-settings-btn\s*\{([^}]*)\}/.exec(
+      styles,
+    );
     expect(sharedRule).not.toBeNull();
     expect(sharedRule?.[1]).toMatch(/background-color:\s*#ffffff\s*;/);
     expect(sharedRule?.[1]).toMatch(/color:\s*#111111\s*;/);
@@ -30,5 +32,11 @@ describe('拡張 UI のボタン配色', () => {
   it('THEME を開いているときは薄青背景に切り替える', () => {
     expect(styles).toMatch(/\.sm-theme-btn\[aria-expanded="true"\]/);
     expect(styles).toMatch(/background-color:\s*#d4ebfb\s*;/);
+  });
+
+  it('手動モードの通知バーは「訳を表示」ボタンと濃色の文字色を持つ', () => {
+    expect(styles).toMatch(/\.sm-pending-btn\s*\{[^}]*background-color:\s*#0f4f7a\s*;/);
+    expect(styles).toMatch(/\.sm-pending-btn\s*\{[^}]*color:\s*#ffffff\s*;/);
+    expect(styles).toMatch(/\.sm-pending-word\s*\{[^}]*color:\s*#111111\s*;/);
   });
 });

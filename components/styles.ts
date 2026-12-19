@@ -74,7 +74,8 @@ export const styles = `
 @media (prefers-reduced-motion: reduce) {
   .sm-card,
   .sm-panel,
-  .sm-clue {
+  .sm-clue,
+  .sm-pending {
     animation: none;
   }
 }
@@ -215,6 +216,10 @@ export const styles = `
 
 .sm-icon-btn:focus-visible,
 .sm-history-item:focus-visible,
+.sm-row-action:focus-visible,
+.sm-tab:focus-visible,
+.sm-mode-option:focus-visible,
+.sm-pending-btn:focus-visible,
 .sm-btn:focus-visible {
   outline: 2px solid #1c6fa8;
   outline-offset: 2px;
@@ -222,7 +227,8 @@ export const styles = `
 
 /* 結合ピル内のボタンは、外枠の overflow: hidden でフォーカスリングが切れないよう内側に描く */
 .sm-theme-btn:focus-visible,
-.sm-launcher:focus-visible {
+.sm-launcher:focus-visible,
+.sm-settings-btn:focus-visible {
   outline: 2px solid #1c6fa8;
   outline-offset: -3px;
 }
@@ -408,7 +414,7 @@ export const styles = `
   padding: 0;
 }
 
-/* 右下の結合ピルボタン（THEME / 単語帳）。外枠・角丸・影を 1 つに共有する */
+/* 右下の結合ピルボタン（THEME / 単語帳 / 設定）。外枠・角丸・影を 1 つに共有する */
 .sm-buttons {
   display: inline-flex;
   align-items: stretch;
@@ -422,7 +428,8 @@ export const styles = `
 }
 
 .sm-theme-btn,
-.sm-launcher {
+.sm-launcher,
+.sm-settings-btn {
   pointer-events: auto;
   appearance: none;
   display: inline-flex;
@@ -447,11 +454,16 @@ export const styles = `
 }
 
 .sm-launcher {
+  border-right: 1px solid #d8d1bf;
+}
+
+.sm-settings-btn {
   border-radius: 0 999px 999px 0;
 }
 
 .sm-theme-btn:not(:disabled):hover,
-.sm-launcher:hover {
+.sm-launcher:hover,
+.sm-settings-btn:hover {
   background-color: #f1ecdf;
 }
 
@@ -512,7 +524,77 @@ export const styles = `
   color: #4a4538;
 }
 
+/* 単語帳パネル内の「履歴」「覚えた単語」タブ */
+.sm-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px;
+  background-color: #f7f3e6;
+  border-bottom: 1px solid #d8d1bf;
+}
+
+.sm-tab {
+  pointer-events: auto;
+  appearance: none;
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  color: #4a4538;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.sm-tab:hover {
+  background-color: #ece6d6;
+  color: #111111;
+}
+
+.sm-tab[aria-selected="true"] {
+  background-color: #ffffff;
+  border-color: #bdb4a0;
+  color: #111111;
+}
+
+.sm-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: #e9e4d5;
+  color: #38342a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.sm-tab[aria-selected="true"] .sm-tab-count {
+  background-color: #fdf0b8;
+  color: #4f3d00;
+}
+
+.sm-panel-notice {
+  margin: 0;
+  padding: 8px 14px;
+  background-color: #eef6fc;
+  border-bottom: 1px solid #c9e0f2;
+  color: #0f4f7a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .sm-history {
+  flex: 1 1 auto;
+  min-height: 0;
   list-style: none;
   margin: 0;
   padding: 6px;
@@ -523,12 +605,20 @@ export const styles = `
   background-color: #ffffff;
 }
 
+.sm-history-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .sm-history-item {
   pointer-events: auto;
   appearance: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
   width: 100%;
   padding: 8px 10px;
   border: none;
@@ -537,6 +627,31 @@ export const styles = `
   color: #111111;
   text-align: left;
   cursor: pointer;
+}
+
+.sm-row-action {
+  pointer-events: auto;
+  appearance: none;
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid #a89f8a;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #1f1c17;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sm-row-action:hover {
+  background-color: #f1ecdf;
+}
+
+.sm-panel-foot-note {
+  font-size: 11px;
+  color: #4a4538;
 }
 
 .sm-history-item:hover {
@@ -574,6 +689,142 @@ export const styles = `
   border-top: 1px solid #d8d1bf;
 }
 
+/* 設定パネル（自動モード / 手動モードの切り替え） */
+.sm-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  background-color: #ffffff;
+}
+
+.sm-settings-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #3f3a30;
+}
+
+.sm-mode-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sm-mode-option {
+  pointer-events: auto;
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d8d1bf;
+  border-radius: 12px;
+  background-color: #ffffff;
+  color: #111111;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sm-mode-option:hover {
+  background-color: #f7f3e6;
+}
+
+.sm-mode-option.is-selected {
+  border-color: #1c6fa8;
+  background-color: #eef6fc;
+  box-shadow: inset 0 0 0 1px #1c6fa8;
+}
+
+.sm-mode-title {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: #111111;
+}
+
+.sm-mode-title::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border: 2px solid #8a8270;
+  border-radius: 50%;
+}
+
+.sm-mode-option.is-selected .sm-mode-title::before {
+  border-color: #1c6fa8;
+  background: radial-gradient(circle, #1c6fa8 0 45%, transparent 50%);
+}
+
+.sm-mode-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #4a4538;
+}
+
+/* 手動モードで見つけた単語の通知バー */
+.sm-pending {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 10px 10px 14px;
+  background-color: #ffffff;
+  color: #111111;
+  border: 1px solid #bdb4a0;
+  border-left: 4px solid #1c6fa8;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.26), 0 2px 6px rgba(0, 0, 0, 0.1);
+  animation: sm-in 0.18s ease-out;
+}
+
+.sm-pending-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sm-pending-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f4f7a;
+}
+
+.sm-pending-word {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: #111111;
+  overflow-wrap: anywhere;
+}
+
+.sm-pending-btn {
+  pointer-events: auto;
+  appearance: none;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1px solid #0f4f7a;
+  border-radius: 999px;
+  background-color: #0f4f7a;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sm-pending-btn:hover {
+  background-color: #0a3552;
+  border-color: #0a3552;
+}
+
 @media (max-width: 540px) {
   .sm-root {
     right: 10px;
@@ -587,8 +838,10 @@ export const styles = `
 
   .sm-card,
   .sm-panel,
-  .sm-clue {
+  .sm-clue,
+  .sm-pending {
     width: auto;
+    align-self: stretch;
   }
 
   .sm-card {
@@ -624,9 +877,10 @@ export const styles = `
   }
 
   .sm-launcher,
-  .sm-theme-btn {
+  .sm-theme-btn,
+  .sm-settings-btn {
     min-height: 44px;
-    padding: 10px 16px;
+    padding: 10px 14px;
     font-size: 14px;
   }
 
@@ -655,6 +909,18 @@ export const styles = `
     padding: 10px 12px;
   }
 
+  .sm-row-action {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .sm-tab {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
   .sm-history-word {
     font-size: 14px;
   }
@@ -664,6 +930,16 @@ export const styles = `
   }
 
   .sm-btn {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .sm-pending {
+    padding: 10px 10px 10px 12px;
+  }
+
+  .sm-pending-btn {
     min-height: 40px;
     padding: 8px 14px;
     font-size: 13px;

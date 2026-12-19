@@ -1,18 +1,28 @@
 import { browser } from 'wxt/browser';
 import { lookupWord, normalizeWord, translateToJapanese } from '../lib/dictionary';
+import { isLookupMode, parseSettings, SETTINGS_KEY } from '../lib/settings';
 import type {
-  ClearHistoryResponse,
+  ActionResponse,
+  ExtensionSettings,
   HistoryResponse,
   LookupData,
+  LookupMode,
   LookupResponse,
   RuntimeMessage,
+  SetModeResponse,
   ThemeTranslationResponse,
   WordEntry,
   WordKind,
 } from '../lib/types';
+import {
+  HISTORY_KEY,
+  KNOWN_KEY,
+  isWordKnown,
+  markWordKnown,
+  unmarkWordKnown,
+} from '../lib/wordbook';
 
 const CACHE_KEY = 'strands-meaning:cache:v1';
-const HISTORY_KEY = 'strands-meaning:history:v1';
 const CLUE_CACHE_KEY = 'strands-meaning:clue-cache:v1';
 const HISTORY_LIMIT = 200;
 
@@ -72,6 +82,15 @@ async function readStorage<T>(key: string, fallback: T): Promise<T> {
 async function readHistory(): Promise<WordEntry[]> {
   const items = await readStorage<unknown>(HISTORY_KEY, []);
   return Array.isArray(items) ? items.filter(isWordEntry) : [];
+}
+
+async function readKnownWords(): Promise<WordEntry[]> {
+  const items = await readStorage<unknown>(KNOWN_KEY, []);
+  return Array.isArray(items) ? items.filter(isWordEntry) : [];
+}
+
+async function readSettings(): Promise<ExtensionSettings> {
+  return parseSettings(await readStorage<unknown>(SETTINGS_KEY, null));
 }
 
 async function saveCacheEntry(term: string, data: LookupData): Promise<void> {
@@ -145,10 +164,55 @@ async function handleTranslateClue(rawText: string): Promise<ThemeTranslationRes
   return { ok: true, translation };
 }
 
+async function handleMarkKnown(rawTerm: string): Promise<ActionResponse> {
+  const term = normalizeWord(rawTerm);
+  if (!term) return { ok: false, error: '単語として認識できませんでした。' };
+
+  await enqueueWrite(async () => {
+    const [history, known] = await Promise.all([readHistory(), readKnownWords()]);
+    const result = markWordKnown(history, known, term);
+    if (!result.moved) return;
+    // 履歴から消して「覚えた単語」へ移すところまでを 1 回の storage 書き込みで済ませる
+    await browser.storage.local.set({
+      [HISTORY_KEY]: result.history,
+      [KNOWN_KEY]: result.known,
+    });
+  });
+  return { ok: true };
+}
+
+async function handleUnmarkKnown(rawTerm: string): Promise<ActionResponse> {
+  const term = normalizeWord(rawTerm);
+  if (!term) return { ok: false, error: '単語として認識できませんでした。' };
+
+  await enqueueWrite(async () => {
+    const known = await readKnownWords();
+    const nextKnown = unmarkWordKnown(known, term);
+    if (nextKnown.length === known.length) return;
+    await browser.storage.local.set({ [KNOWN_KEY]: nextKnown });
+  });
+  return { ok: true };
+}
+
+async function handleSetMode(mode: LookupMode): Promise<SetModeResponse> {
+  if (!isLookupMode(mode)) {
+    return { ok: false, error: '検索モードの指定が不正です。' };
+  }
+  const settings: ExtensionSettings = { lookupMode: mode };
+  await browser.storage.local.set({ [SETTINGS_KEY]: settings });
+  return { ok: true, mode };
+}
+
 async function handleLookup(word: string, kind: WordKind): Promise<LookupResponse> {
   const displayWord = word.trim().toUpperCase();
   const term = normalizeWord(word);
   if (!term) return { ok: false, error: '単語として認識できませんでした。' };
+
+  // 「覚えた単語」は検索もカード表示も行わない。別タブで登録した直後でも確実に効くようここでも確認する
+  const known = await readKnownWords();
+  if (isWordKnown(known, term)) {
+    return { ok: true, skipped: true };
+  }
 
   const data = await getLookupData(displayWord, term);
   const entry: WordEntry = {
@@ -180,8 +244,15 @@ export default defineBackground(() => {
         return true;
 
       case 'history':
-        readHistory()
-          .then((items) => sendResponse({ ok: true, items } satisfies HistoryResponse))
+        Promise.all([readHistory(), readKnownWords(), readSettings()])
+          .then(([items, known, settings]) =>
+            sendResponse({
+              ok: true,
+              items,
+              known,
+              mode: settings.lookupMode,
+            } satisfies HistoryResponse),
+          )
           .catch((error: unknown) =>
             sendResponse({ ok: false, error: toErrorMessage(error) } satisfies HistoryResponse),
           );
@@ -191,12 +262,36 @@ export default defineBackground(() => {
         enqueueWrite(async () => {
           await browser.storage.local.set({ [HISTORY_KEY]: [] });
         })
-          .then(() => sendResponse({ ok: true } satisfies ClearHistoryResponse))
+          .then(() => sendResponse({ ok: true } satisfies ActionResponse))
           .catch((error: unknown) =>
             sendResponse({
               ok: false,
               error: toErrorMessage(error),
-            } satisfies ClearHistoryResponse),
+            } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'mark-known':
+        handleMarkKnown(message.term)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'unmark-known':
+        handleUnmarkKnown(message.term)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies ActionResponse),
+          );
+        return true;
+
+      case 'set-mode':
+        handleSetMode(message.mode)
+          .then((response) => sendResponse(response))
+          .catch((error: unknown) =>
+            sendResponse({ ok: false, error: toErrorMessage(error) } satisfies SetModeResponse),
           );
         return true;
 
