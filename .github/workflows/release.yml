@@ -5,8 +5,11 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: write
+
 jobs:
-  submit:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +23,49 @@ jobs:
         run: |
           npm run zip
           npm run zip:firefox
+      - name: Upload extension zips
+        uses: actions/upload-artifact@v4
+        with:
+          name: strands-word-meanings-${{ github.run_number }}
+          path: |
+            .output/*-chrome.zip
+            .output/*-firefox.zip
+          if-no-files-found: error
+      - name: Attach zips to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            .output/*-chrome.zip .output/*-firefox.zip --clobber
+      - name: Check store credentials
+        id: credentials
+        env:
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_APP_ID }}
+          CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+          CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+          CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+          FIREFOX_EXTENSION_ID: ${{ secrets.FIREFOX_EXTENSION_UUID }}
+          FIREFOX_JWT_ISSUER: ${{ secrets.FIREFOX_JWT_ISSUER }}
+          FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+        run: |
+          ready=true
+          for name in \
+            CHROME_EXTENSION_ID \
+            CHROME_CLIENT_ID \
+            CHROME_CLIENT_SECRET \
+            CHROME_REFRESH_TOKEN \
+            FIREFOX_EXTENSION_ID \
+            FIREFOX_JWT_ISSUER \
+            FIREFOX_JWT_SECRET; do
+            if [ -z "${!name}" ]; then
+              echo "::warning::Secret for $name is not set; skipping store submission."
+              ready=false
+            fi
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Submit to stores
+        if: steps.credentials.outputs.ready == 'true'
         run: |
           npx wxt submit \
             --chrome-zip .output/*-chrome.zip \
