@@ -2,6 +2,12 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag（空欄なら package.json の version から v<version> を使用）"
+        required: false
+        default: ""
+        type: string
   release:
     types: [published]
 
@@ -32,13 +38,27 @@ jobs:
             .output/*-firefox.zip
           if-no-files-found: error
           include-hidden-files: true
-      - name: Attach zips to GitHub Release
-        if: github.event_name == 'release'
+      - name: Publish zips to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" \
-            .output/*-chrome.zip .output/*-firefox.zip --clobber
+          if [ "${{ github.event_name }}" = "release" ]; then
+            tag="$RELEASE_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="v$(node -p "require('./package.json').version")"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              .output/*-chrome.zip .output/*-firefox.zip --clobber
+          else
+            gh release create "$tag" \
+              .output/*-chrome.zip .output/*-firefox.zip \
+              --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
       - name: Check store credentials
         id: credentials
         env:
