@@ -1,6 +1,6 @@
 # Strands Word Meanings
 
-NYT Strands（https://www.nytimes.com/games/strands）で有効な英単語が確定した瞬間に、その単語の意味を画面右下のカードに表示するブラウザ拡張機能です。日本語訳と英語の定義をセットで表示し、出会った単語は「単語帳」に残ります。
+NYT Strands（ https://www.nytimes.com/games/strands ）で有効な英単語が確定した瞬間に、その単語の意味を画面右下のカードに表示するブラウザ拡張機能です。日本語訳と英語の定義をセットで表示し、出会った単語は「単語帳」に残ります。
 
 ## できること
 
