@@ -31,6 +31,7 @@ jobs:
             .output/*-chrome.zip
             .output/*-firefox.zip
           if-no-files-found: error
+          include-hidden-files: true
       - name: Attach zips to GitHub Release
         if: github.event_name == 'release'
         env:
